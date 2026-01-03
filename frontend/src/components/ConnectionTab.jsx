@@ -9,23 +9,18 @@ function ConnectionTab({ connectionStatus, setConnectionStatus }) {
   const [flukeAddr, setFlukeAddr] = useState('');
   const [hpAddr, setHpAddr] = useState('');
   const [connecting, setConnecting] = useState(false);
-  const [commandLog, setCommandLog] = useState([]);
-
-  const addLog = (message, type = 'info') => {
-    const timestamp = new Date().toLocaleTimeString();
-    setCommandLog(prev => [...prev, { timestamp, message, type }]);
-  };
+  const [message, setMessage] = useState('');
 
   const handleScanDevices = async () => {
     setScanning(true);
-    addLog('Scanning GPIB bus...', 'info');
+    setMessage('');
     
     try {
       const response = await axios.get(`${API_BASE}/scan-devices`);
       setDevices(response.data.devices);
-      addLog(`Found ${response.data.count} device(s)`, 'success');
+      setMessage(`Found ${response.data.count} device(s)`);
     } catch (error) {
-      addLog(`Scan failed: ${error.response?.data?.detail || error.message}`, 'error');
+      setMessage(`Scan failed: ${error.response?.data?.detail || error.message}`);
     } finally {
       setScanning(false);
     }
@@ -33,11 +28,12 @@ function ConnectionTab({ connectionStatus, setConnectionStatus }) {
 
   const handleConnect = async () => {
     if (!flukeAddr || !hpAddr) {
-      addLog('Please enter both device addresses', 'error');
+      setMessage('Please enter both device addresses');
       return;
     }
 
     setConnecting(true);
+    setMessage('');
 
     try {
       const response = await axios.post(`${API_BASE}/connect-devices`, {
@@ -54,143 +50,108 @@ function ConnectionTab({ connectionStatus, setConnectionStatus }) {
         hp_identity: response.data.hp.identity
       });
 
-      addLog('Successfully connected to both devices', 'success');
+      setMessage('✅ Successfully connected to both devices!');
     } catch (error) {
-      addLog(`Connection failed: ${error.response?.data?.detail || error.message}`, 'error');
+      setMessage(`❌ Connection failed: ${error.response?.data?.detail || error.message}`);
     } finally {
       setConnecting(false);
     }
   };
 
   return (
-    <div className="space-y-8">
-      <div>
-        <h2 className="text-2xl font-bold text-gray-800 mb-6">Instrument Connection</h2>
+    <div className="connection-tab">
+      <section className="scan-section">
+        <h2>1. Scan for Devices</h2>
+        <button 
+          onClick={handleScanDevices} 
+          disabled={scanning}
+          className="scan-button"
+        >
+          {scanning ? '🔍 Scanning...' : '🔍 Search GPIB Bus'}
+        </button>
 
-        {/* Scan Button */}
-        <div className="mb-6">
-          <button
-            onClick={handleScanDevices}
-            disabled={scanning}
-            className="px-6 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
-          >
-            {scanning ? 'Scanning...' : 'Scan for Devices'}
-          </button>
-        </div>
-
-        {/* Display Found Devices */}
         {devices.length > 0 && (
-          <div className="mb-6 bg-gray-50 rounded-lg p-4 border border-gray-200">
-            <h3 className="font-semibold text-gray-700 mb-3">Found Devices:</h3>
-            <div className="space-y-2">
-              {devices.map((device, index) => (
-                <div key={index} className="bg-white p-3 rounded border border-gray-300">
-                  <div className="font-mono text-blue-600 font-bold text-sm mb-1">
-                    {device.address}
-                  </div>
-                  <p className="text-gray-600 text-sm">{device.identity}</p>
-                </div>
-              ))}
-            </div>
+          <div className="device-list">
+            <h3>Found Devices:</h3>
+            {devices.map((device, index) => (
+              <div key={index} className="device-item">
+                <strong>{device.address}</strong>
+                <p>{device.identity}</p>
+              </div>
+            ))}
           </div>
         )}
+      </section>
 
-        {/* Calibrator Section */}
-        <div className="mb-8">
-          <h3 className="text-lg font-semibold text-gray-700 mb-4">Calibrator</h3>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-600 mb-2">Model</label>
-              <select className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500">
-                <option>Fluke 5522A</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-600 mb-2">GPIB Address</label>
-              <input
-                type="text"
-                placeholder="GPIB0::1::INSTR"
-                value={flukeAddr}
-                onChange={(e) => setFlukeAddr(e.target.value)}
-                disabled={connectionStatus.fluke_connected}
-                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
-              />
-            </div>
+      <section className="address-section">
+        <h2>2. Assign Device Addresses</h2>
+        <div className="address-inputs">
+          <div className="input-group">
+            <label htmlFor="fluke-addr">Fluke 5522A Address:</label>
+            <input
+              id="fluke-addr"
+              type="text"
+              placeholder="e.g., GPIB0::9::INSTR"
+              value={flukeAddr}
+              onChange={(e) => setFlukeAddr(e.target.value)}
+              disabled={connectionStatus.fluke_connected}
+            />
+          </div>
+
+          <div className="input-group">
+            <label htmlFor="hp-addr">HP 34401A Address:</label>
+            <input
+              id="hp-addr"
+              type="text"
+              placeholder="e.g., GPIB0::22::INSTR"
+              value={hpAddr}
+              onChange={(e) => setHpAddr(e.target.value)}
+              disabled={connectionStatus.hp_connected}
+            />
           </div>
         </div>
 
-        {/* Device Under Test Section */}
-        <div className="mb-6">
-          <h3 className="text-lg font-semibold text-gray-700 mb-4">Device Under Test (DUT)</h3>
-          <div className="grid grid-cols-3 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-600 mb-2">Type</label>
-              <select className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500">
-                <option>DMM (Multimeter)</option>
-              </select>
+        <button 
+          onClick={handleConnect} 
+          disabled={connecting || (connectionStatus.fluke_connected && connectionStatus.hp_connected)}
+          className="connect-button"
+        >
+          {connecting ? '⏳ Connecting...' : '🔌 Connect Devices'}
+        </button>
+      </section>
+
+      <section className="status-section">
+        <h2>3. Connection Status</h2>
+        <div className="status-indicators">
+          <div className={`status-indicator ${connectionStatus.fluke_connected ? 'connected' : 'disconnected'}`}>
+            <span className="status-light"></span>
+            <div className="status-info">
+              <strong>Fluke 5522A</strong>
+              <p>{connectionStatus.fluke_connected ? `Connected: ${connectionStatus.fluke_address}` : 'Not Connected'}</p>
+              {connectionStatus.fluke_identity && (
+                <p className="device-id">{connectionStatus.fluke_identity}</p>
+              )}
             </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-600 mb-2">Model</label>
-              <select className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500">
-                <option>HP 34401A</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-600 mb-2">GPIB Address</label>
-              <input
-                type="text"
-                placeholder="GPIB0::22::INSTR"
-                value={hpAddr}
-                onChange={(e) => setHpAddr(e.target.value)}
-                disabled={connectionStatus.hp_connected}
-                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
-              />
+          </div>
+
+          <div className={`status-indicator ${connectionStatus.hp_connected ? 'connected' : 'disconnected'}`}>
+            <span className="status-light"></span>
+            <div className="status-info">
+              <strong>HP 34401A</strong>
+              <p>{connectionStatus.hp_connected ? `Connected: ${connectionStatus.hp_address}` : 'Not Connected'}</p>
+              {connectionStatus.hp_identity && (
+                <p className="device-id">{connectionStatus.hp_identity}</p>
+              )}
             </div>
           </div>
         </div>
+      </section>
 
-        {/* Action Buttons */}
-        <div className="flex gap-3">
-          <button
-            onClick={handleConnect}
-            disabled={connecting || (connectionStatus.fluke_connected && connectionStatus.hp_connected)}
-            className="px-6 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
-          >
-            {connecting ? 'Connecting...' : 'Connect'}
-          </button>
-          <button
-            disabled
-            className="px-6 py-2 bg-gray-300 text-gray-500 rounded-md cursor-not-allowed"
-          >
-            Disconnect
-          </button>
+      {message && (
+        <div className={`message ${message.includes('✅') ? 'success' : message.includes('❌') ? 'error' : 'info'}`}>
+          {message}
         </div>
-      </div>
-
-      {/* Command Monitor */}
-      <div>
-        <h3 className="text-lg font-semibold text-gray-700 mb-4">Command Monitor</h3>
-        <div className="bg-gray-900 rounded-lg p-4 h-64 overflow-y-auto font-mono text-sm">
-          {commandLog.length === 0 ? (
-            <p className="text-gray-500 text-center py-20">Waiting for GPIB commands...</p>
-          ) : (
-            commandLog.map((log, idx) => (
-              <div
-                key={idx}
-                className={`mb-2 ${
-                  log.type === 'command' ? 'text-green-400' :
-                  log.type === 'response' ? 'text-blue-400' :
-                  log.type === 'error' ? 'text-red-400' :
-                  log.type === 'success' ? 'text-green-300' :
-                  'text-gray-400'
-                }`}
-              >
-                <span className="text-gray-600">[{log.timestamp}]</span> {log.message}
-              </div>
-            ))
-          )}
-        </div>
-      </div>
+      )}
     </div>
   );
 }

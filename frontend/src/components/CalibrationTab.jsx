@@ -1,18 +1,7 @@
 import React, { useState } from 'react';
 import axios from 'axios';
-import { Play, Pause, Upload, Download, Save, FolderOpen, FileSpreadsheet, FileText } from 'lucide-react';
 
 const API_BASE = 'http://localhost:8000';
-
-// Known SCPI commands for validation
-const VALID_FLUKE_COMMANDS = [
-  'OPER', 'STBY', '*RST', '*IDN?', '*CLS', 'OUT?', 'OPER?', 'SYST:ERR?'
-];
-
-const VALID_HP_COMMANDS = [
-  'READ?', 'FETCH?', 'MEAS:VOLT:DC?', 'MEAS:VOLT:AC?', '*IDN?', '*RST',
-  'SYST:REM', 'SYST:LOC', 'SYST:ERR?', 'CONF:VOLT:DC', 'CONF:VOLT:AC'
-];
 
 function CalibrationTab({ connectionStatus }) {
   const [flukeMode, setFlukeMode] = useState('standby');
@@ -25,10 +14,7 @@ function CalibrationTab({ connectionStatus }) {
   const [customCommand, setCustomCommand] = useState('');
   const [customDevice, setCustomDevice] = useState('fluke');
   
-  // Loading states for button disabling
-  const [isProcessing, setIsProcessing] = useState(false);
-  const [processingOperation, setProcessingOperation] = useState('');
-  
+  // Session metadata
   const [sessionData, setSessionData] = useState({
     technician: '',
     temperature: '',
@@ -42,176 +28,60 @@ function CalibrationTab({ connectionStatus }) {
     setCommandLog(prev => [...prev, { timestamp, message, type }]);
   };
 
-  // Validate voltage input
-  const validateVoltage = (value, functionType) => {
-    const voltage = parseFloat(value);
-    
-    if (isNaN(voltage)) {
-      return { valid: false, error: 'Invalid voltage value' };
-    }
-    
-    if (voltage < 0) {
-      return { valid: false, error: 'Negative voltage not allowed', needsConfirmation: true };
-    }
-    
-    if (voltage > 1100) {
-      return { valid: false, error: 'Voltage exceeds Fluke 5522A maximum (1100V)' };
-    }
-    
-    if (functionType === 'ACV' && voltage > 100) {
-      return { valid: true, needsConfirmation: true, warning: 'High AC voltage' };
-    }
-    
-    return { valid: true };
-  };
-
-  // Validate frequency input
-  const validateFrequency = (value) => {
-    const freq = parseFloat(value);
-    
-    if (isNaN(freq)) {
-      return { valid: false, error: 'Invalid frequency value' };
-    }
-    
-    if (freq < 1) {
-      return { valid: false, error: 'Frequency must be at least 1Hz' };
-    }
-    
-    if (freq > 1000000) {
-      return { valid: false, error: 'Frequency exceeds maximum (1MHz = 1,000,000Hz)' };
-    }
-    
-    if (freq >= 1000) {
-      return { valid: true, needsConfirmation: true, warning: 'High frequency (>1kHz)' };
-    }
-    
-    return { valid: true };
-  };
-
-  // Validate custom SCPI command
-  const validateCommand = (command, device) => {
-    const cmd = command.trim().toUpperCase();
-    const validCommands = device === 'fluke' ? VALID_FLUKE_COMMANDS : VALID_HP_COMMANDS;
-    
-    // Check if it's a known command or starts with a valid prefix
-    const isValid = validCommands.some(valid => 
-      cmd === valid || 
-      cmd.startsWith(valid.split(' ')[0]) ||
-      (valid.includes(':') && cmd.startsWith(valid.split(':')[0]))
-    );
-    
-    if (!isValid) {
-      return { 
-        valid: false, 
-        needsConfirmation: true,
-        warning: `"${command}" is not a recognized command. Send anyway?` 
-      };
-    }
-    
-    return { valid: true };
-  };
-
   const handleOperate = async () => {
-    if (isProcessing) return;
-    
-    setIsProcessing(true);
-    setProcessingOperation('operate');
-    
     try {
       const response = await axios.post(`${API_BASE}/fluke/operate`);
       setFlukeMode('operate');
-      addLog(`${response.data.command}`, 'command');
-      addLog(`Fluke in OPERATE mode`, 'response');
+      addLog(`→ ${response.data.command}`, 'command');
+      addLog(`← Fluke in OPERATE mode`, 'response');
     } catch (error) {
-      addLog(`${error.response?.data?.detail || error.message}`, 'error');
-    } finally {
-      setIsProcessing(false);
-      setProcessingOperation('');
+      addLog(`❌ ${error.response?.data?.detail || error.message}`, 'error');
     }
   };
 
   const handleStandby = async () => {
-    if (isProcessing) return;
-    
-    setIsProcessing(true);
-    setProcessingOperation('standby');
-    
     try {
       const response = await axios.post(`${API_BASE}/fluke/standby`);
       setFlukeMode('standby');
-      addLog(`${response.data.command}`, 'command');
-      addLog(`Fluke in STANDBY mode`, 'response');
+      addLog(`→ ${response.data.command}`, 'command');
+      addLog(`← Fluke in STANDBY mode`, 'response');
     } catch (error) {
-      addLog(`${error.response?.data?.detail || error.message}`, 'error');
-    } finally {
-      setIsProcessing(false);
-      setProcessingOperation('');
+      addLog(`❌ ${error.response?.data?.detail || error.message}`, 'error');
     }
   };
 
   const handleApplyValue = async () => {
-    if (isProcessing) return;
-    
     if (!appliedValue) {
-      addLog('Please enter applied value', 'error');
+      addLog('❌ Please enter applied value', 'error');
       return;
     }
 
-    // Validate voltage
-    const voltageValidation = validateVoltage(appliedValue, functionType);
-    if (!voltageValidation.valid) {
-      if (voltageValidation.needsConfirmation) {
-        const confirmed = window.confirm(`⚠️ WARNING\n\n${voltageValidation.error}\n\nDo you want to continue?`);
-        if (!confirmed) return;
-      } else {
-        addLog(voltageValidation.error, 'error');
-        alert(voltageValidation.error);
-        return;
-      }
-    }
-
-    // Validate frequency for AC
-    if (functionType === 'ACV') {
-      const freqValidation = validateFrequency(frequency);
-      if (!freqValidation.valid) {
-        addLog(freqValidation.error, 'error');
-        alert(freqValidation.error);
-        return;
-      }
-      
-      if (freqValidation.needsConfirmation) {
-        const confirmed = window.confirm(`⚠️ WARNING\n\n${freqValidation.warning}: ${frequency}Hz\n\nContinue?`);
-        if (!confirmed) return;
-      }
-    }
-
-    // High voltage confirmation
-    if (voltageValidation.needsConfirmation && voltageValidation.warning) {
+    if (functionType === 'ACV' && parseFloat(appliedValue) > 100) {
       const confirmed = window.confirm(
         `⚠️ HIGH VOLTAGE WARNING\n\nYou are about to apply ${appliedValue}V AC.\nPlease ensure all safety precautions are in place.\n\nContinue?`
       );
       if (!confirmed) return;
     }
 
-    setIsProcessing(true);
-    setProcessingOperation('apply');
-
     try {
+      // First configure HP DMM
       await axios.post(`${API_BASE}/hp/configure`, {
         function: functionType,
         range: rangeSelect === 'AUTO' ? null : rangeSelect
       });
-      addLog(`HP configured for ${functionType} ${rangeSelect}`, 'command');
+      addLog(`→ HP configured for ${functionType} ${rangeSelect}`, 'command');
 
+      // Then apply value to Fluke
       const response = await axios.post(`${API_BASE}/fluke/apply-value`, {
         function: functionType,
         value: parseFloat(appliedValue),
         frequency: functionType === 'ACV' ? parseFloat(frequency) : null
       });
       
-      addLog(`${response.data.command}`, 'command');
-      addLog(`Applied ${appliedValue}V ${functionType === 'ACV' ? `@ ${frequency}Hz` : ''}`, 'response');
+      addLog(`→ ${response.data.command}`, 'command');
+      addLog(`← Applied ${appliedValue}V ${functionType === 'ACV' ? `@ ${frequency}Hz` : ''}`, 'response');
 
+      // Create new test point
       const newPoint = {
         id: Date.now(),
         applied_value: parseFloat(appliedValue),
@@ -222,10 +92,7 @@ function CalibrationTab({ connectionStatus }) {
       };
       setTestPoints(prev => [...prev, newPoint]);
     } catch (error) {
-      addLog(`${error.response?.data?.detail || error.message}`, 'error');
-    } finally {
-      setIsProcessing(false);
-      setProcessingOperation('');
+      addLog(`❌ ${error.response?.data?.detail || error.message}`, 'error');
     }
   };
 
@@ -241,22 +108,17 @@ function CalibrationTab({ connectionStatus }) {
   };
 
   const handleAutoRead = async (pointId) => {
-    if (isProcessing) return;
-    
-    setIsProcessing(true);
-    setProcessingOperation(`autoread-${pointId}`);
-    
     try {
-      addLog('Starting auto-read (5 readings, 2s delay)...', 'command');
+      addLog(`→ Starting auto-read (5 readings, 2s delay)...`, 'command');
       const response = await axios.get(`${API_BASE}/hp/auto-read`);
       
-      addLog(`${response.data.command}`, 'response');
+      addLog(`← ${response.data.command}`, 'response');
       response.data.readings.forEach((reading, i) => {
-        addLog(`Reading ${i+1}: ${reading}`, 'response');
+        addLog(`  Reading ${i+1}: ${reading}`, 'response');
       });
-      addLog(`Average: ${response.data.average}`, 'response');
-      addLog(`Std Dev: ${response.data.std_dev}`, 'response');
-      addLog(`Uncertainty (k=2): ${response.data.uncertainty}`, 'response');
+      addLog(`  Average: ${response.data.average}`, 'response');
+      addLog(`  Std Dev: ${response.data.std_dev}`, 'response');
+      addLog(`  Uncertainty (k=2): ${response.data.uncertainty}`, 'response');
 
       setTestPoints(prev => prev.map(point => {
         if (point.id === pointId) {
@@ -275,25 +137,12 @@ function CalibrationTab({ connectionStatus }) {
         return point;
       }));
     } catch (error) {
-      addLog(`${error.response?.data?.detail || error.message}`, 'error');
-    } finally {
-      setIsProcessing(false);
-      setProcessingOperation('');
+      addLog(`❌ ${error.response?.data?.detail || error.message}`, 'error');
     }
   };
 
   const handleCustomCommand = async () => {
-    if (!customCommand.trim() || isProcessing) return;
-
-    // Validate command
-    const validation = validateCommand(customCommand, customDevice);
-    if (!validation.valid && validation.needsConfirmation) {
-      const confirmed = window.confirm(`⚠️ UNKNOWN COMMAND\n\n${validation.warning}`);
-      if (!confirmed) return;
-    }
-
-    setIsProcessing(true);
-    setProcessingOperation('custom');
+    if (!customCommand.trim()) return;
 
     try {
       const response = await axios.post(`${API_BASE}/send-command`, {
@@ -301,14 +150,11 @@ function CalibrationTab({ connectionStatus }) {
         command: customCommand
       });
 
-      addLog(`[${customDevice.toUpperCase()}] ${response.data.command}`, 'command');
-      addLog(`${response.data.response}`, 'response');
+      addLog(`→ [${customDevice.toUpperCase()}] ${response.data.command}`, 'command');
+      addLog(`← ${response.data.response}`, 'response');
       setCustomCommand('');
     } catch (error) {
-      addLog(`${error.response?.data?.detail || error.message}`, 'error');
-    } finally {
-      setIsProcessing(false);
-      setProcessingOperation('');
+      addLog(`❌ ${error.response?.data?.detail || error.message}`, 'error');
     }
   };
 
@@ -335,10 +181,6 @@ function CalibrationTab({ connectionStatus }) {
       return;
     }
 
-    if (isProcessing) return;
-    setIsProcessing(true);
-    setProcessingOperation('save');
-
     const sessionId = Date.now().toString();
     const calibrationPoints = testPoints.map(point => {
       const validReadings = point.readings.filter(r => r !== null);
@@ -360,25 +202,18 @@ function CalibrationTab({ connectionStatus }) {
       await axios.post(`${API_BASE}/save-session`, {
         session_id: sessionId,
         date: new Date().toISOString(),
-        metadata: sessionData,
+        ...sessionData,
         test_points: calibrationPoints
       });
 
-      addLog(`Session saved: session_${sessionId}.json`, 'success');
+      addLog(`✅ Session saved: session_${sessionId}.json`, 'success');
       alert(`Session saved successfully!\nSession ID: ${sessionId}`);
     } catch (error) {
-      addLog(`Save failed: ${error.response?.data?.detail || error.message}`, 'error');
-    } finally {
-      setIsProcessing(false);
-      setProcessingOperation('');
+      addLog(`❌ Save failed: ${error.response?.data?.detail || error.message}`, 'error');
     }
   };
 
   const handleLoadSession = async () => {
-    if (isProcessing) return;
-    setIsProcessing(true);
-    setProcessingOperation('load');
-
     try {
       const response = await axios.get(`${API_BASE}/load-sessions`);
       if (response.data.sessions.length === 0) {
@@ -386,6 +221,7 @@ function CalibrationTab({ connectionStatus }) {
         return;
       }
 
+      // Simple selection (in production, use a proper modal)
       const sessionList = response.data.sessions.map((s, i) => 
         `${i + 1}. ${s.session_id} - ${new Date(s.date).toLocaleString()}`
       ).join('\n');
@@ -395,12 +231,12 @@ function CalibrationTab({ connectionStatus }) {
         const index = parseInt(selection) - 1;
         if (index >= 0 && index < response.data.sessions.length) {
           const session = response.data.sessions[index];
-          setSessionData(session.metadata || {
-            technician: '',
-            temperature: '',
-            humidity: '',
-            fluke_serial: '',
-            hp_serial: ''
+          setSessionData({
+            technician: session.technician || '',
+            temperature: session.temperature || '',
+            humidity: session.humidity || '',
+            fluke_serial: session.fluke_serial || '',
+            hp_serial: session.hp_serial || ''
           });
           
           const loadedPoints = session.test_points.map((point, idx) => ({
@@ -416,106 +252,11 @@ function CalibrationTab({ connectionStatus }) {
           }));
           
           setTestPoints(loadedPoints);
-          addLog(`Loaded session: ${session.session_id}`, 'success');
+          addLog(`✅ Loaded session: ${session.session_id}`, 'success');
         }
       }
     } catch (error) {
-      addLog(`Load failed: ${error.response?.data?.detail || error.message}`, 'error');
-    } finally {
-      setIsProcessing(false);
-      setProcessingOperation('');
-    }
-  };
-
-  const handleExportExcel = async () => {
-    if (testPoints.length === 0) {
-      alert('No test points to export');
-      return;
-    }
-
-    if (isProcessing) return;
-    setIsProcessing(true);
-    setProcessingOperation('export-excel');
-
-    const sessionId = Date.now().toString();
-    const calibrationPoints = testPoints.map(point => {
-      const validReadings = point.readings.filter(r => r !== null);
-      const stats = calculateStatistics(point.readings);
-      
-      return {
-        applied_value: point.applied_value,
-        function: point.function,
-        frequency: point.frequency,
-        readings: validReadings,
-        timestamp: point.timestamp,
-        average: stats?.avg || 0,
-        std_dev: stats?.stdDev || 0,
-        uncertainty: stats?.uncertainty || 0
-      };
-    });
-
-    try {
-      await axios.post(`${API_BASE}/save-session`, {
-        session_id: sessionId,
-        date: new Date().toISOString(),
-        metadata: sessionData,
-        test_points: calibrationPoints
-      });
-
-      const exportResponse = await axios.post(`${API_BASE}/export/excel/${sessionId}`);
-      addLog(`Excel exported: ${exportResponse.data.filename}`, 'success');
-      alert(`Excel file created successfully!\n${exportResponse.data.filename}`);
-    } catch (error) {
-      addLog(`Export failed: ${error.response?.data?.detail || error.message}`, 'error');
-    } finally {
-      setIsProcessing(false);
-      setProcessingOperation('');
-    }
-  };
-
-  const handleExportPDF = async () => {
-    if (testPoints.length === 0) {
-      alert('No test points to export');
-      return;
-    }
-
-    if (isProcessing) return;
-    setIsProcessing(true);
-    setProcessingOperation('export-pdf');
-
-    const sessionId = Date.now().toString();
-    const calibrationPoints = testPoints.map(point => {
-      const validReadings = point.readings.filter(r => r !== null);
-      const stats = calculateStatistics(point.readings);
-      
-      return {
-        applied_value: point.applied_value,
-        function: point.function,
-        frequency: point.frequency,
-        readings: validReadings,
-        timestamp: point.timestamp,
-        average: stats?.avg || 0,
-        std_dev: stats?.stdDev || 0,
-        uncertainty: stats?.uncertainty || 0
-      };
-    });
-
-    try {
-      await axios.post(`${API_BASE}/save-session`, {
-        session_id: sessionId,
-        date: new Date().toISOString(),
-        metadata: sessionData,
-        test_points: calibrationPoints
-      });
-
-      const exportResponse = await axios.post(`${API_BASE}/export/pdf/${sessionId}`);
-      addLog(`PDF exported: ${exportResponse.data.filename}`, 'success');
-      alert(`PDF file created successfully!\n${exportResponse.data.filename}`);
-    } catch (error) {
-      addLog(`Export failed: ${error.response?.data?.detail || error.message}`, 'error');
-    } finally {
-      setIsProcessing(false);
-      setProcessingOperation('');
+      addLog(`❌ Load failed: ${error.response?.data?.detail || error.message}`, 'error');
     }
   };
 
@@ -523,86 +264,66 @@ function CalibrationTab({ connectionStatus }) {
   const acvRanges = ['AUTO', '0.1', '1', '10', '100', '750'];
 
   return (
-    <div className="space-y-6">
+    <div className="calibration-tab">
       {/* Session Metadata */}
-      <div className="bg-gray-50 rounded-lg p-4 border border-gray-200">
-        <h3 className="font-semibold text-gray-700 mb-3">Session Information</h3>
-        <div className="grid grid-cols-5 gap-3">
+      <section className="metadata-section">
+        <h2>Session Information</h2>
+        <div className="metadata-grid">
           <input
-            placeholder="Technician"
+            placeholder="Technician Name"
             value={sessionData.technician}
             onChange={(e) => setSessionData({...sessionData, technician: e.target.value})}
-            disabled={isProcessing}
-            className="px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
           />
           <input
-            placeholder="Temperature"
+            placeholder="Temperature (°C)"
             value={sessionData.temperature}
             onChange={(e) => setSessionData({...sessionData, temperature: e.target.value})}
-            disabled={isProcessing}
-            className="px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
           />
           <input
-            placeholder="Humidity"
+            placeholder="Humidity (%)"
             value={sessionData.humidity}
             onChange={(e) => setSessionData({...sessionData, humidity: e.target.value})}
-            disabled={isProcessing}
-            className="px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
           />
           <input
-            placeholder="Fluke Serial"
+            placeholder="Fluke Serial #"
             value={sessionData.fluke_serial}
             onChange={(e) => setSessionData({...sessionData, fluke_serial: e.target.value})}
-            disabled={isProcessing}
-            className="px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
           />
           <input
-            placeholder="HP Serial"
+            placeholder="HP Serial #"
             value={sessionData.hp_serial}
             onChange={(e) => setSessionData({...sessionData, hp_serial: e.target.value})}
-            disabled={isProcessing}
-            className="px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
           />
         </div>
-      </div>
+      </section>
 
-      {/* Fluke Controls */}
-      <div>
-        <h3 className="font-semibold text-gray-700 mb-3">Calibrator Control</h3>
-        <div className="flex gap-3 mb-4">
-          <button
+      {/* Manual Controls */}
+      <section className="controls-section">
+        <h2>Fluke 5522A Controls</h2>
+        <div className="mode-controls">
+          <button 
             onClick={handleOperate}
-            disabled={flukeMode === 'operate' || isProcessing}
-            className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-md font-medium transition-colors ${
-              flukeMode === 'operate'
-                ? 'bg-green-600 text-white'
-                : 'bg-white text-green-600 border-2 border-green-600 hover:bg-green-50'
-            } disabled:opacity-50 disabled:cursor-not-allowed`}
+            className={`mode-button operate ${flukeMode === 'operate' ? 'active' : ''}`}
+            disabled={flukeMode === 'operate'}
           >
-            <Play className="w-5 h-5" />
-            {processingOperation === 'operate' ? 'Processing...' : 'OPERATE'}
+            ⚡ OPERATE
           </button>
-          <button
+          <button 
             onClick={handleStandby}
-            disabled={flukeMode === 'standby' || isProcessing}
-            className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-md font-medium transition-colors ${
-              flukeMode === 'standby'
-                ? 'bg-red-600 text-white'
-                : 'bg-white text-red-600 border-2 border-red-600 hover:bg-red-50'
-            } disabled:opacity-50 disabled:cursor-not-allowed`}
+            className={`mode-button standby ${flukeMode === 'standby' ? 'active' : ''}`}
+            disabled={flukeMode === 'standby'}
           >
-            <Pause className="w-5 h-5" />
-            {processingOperation === 'standby' ? 'Processing...' : 'STANDBY'}
+            ⏸️ STANDBY
           </button>
         </div>
 
-        <div className="bg-gray-50 rounded-lg p-4 border border-gray-200">
-          <div className="grid grid-cols-6 gap-3">
-            <select
-              value={functionType}
+        <div className="apply-value-section">
+          <h3>Apply Value</h3>
+          <div className="apply-controls">
+            <select 
+              value={functionType} 
               onChange={(e) => setFunctionType(e.target.value)}
-              disabled={isProcessing}
-              className="px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
+              className="function-select"
             >
               <option value="DCV">DC Voltage</option>
               <option value="ACV">AC Voltage</option>
@@ -613,8 +334,7 @@ function CalibrationTab({ connectionStatus }) {
               placeholder="Value (V)"
               value={appliedValue}
               onChange={(e) => setAppliedValue(e.target.value)}
-              disabled={isProcessing}
-              className="px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
+              className="value-input"
             />
 
             {functionType === 'ACV' && (
@@ -623,96 +343,81 @@ function CalibrationTab({ connectionStatus }) {
                 placeholder="Frequency (Hz)"
                 value={frequency}
                 onChange={(e) => setFrequency(e.target.value)}
-                disabled={isProcessing}
-                className="px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
+                className="freq-input"
               />
             )}
 
             <select
               value={rangeSelect}
               onChange={(e) => setRangeSelect(e.target.value)}
-              disabled={isProcessing}
-              className="px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
+              className="range-select"
             >
               {(functionType === 'DCV' ? dcvRanges : acvRanges).map(range => (
                 <option key={range} value={range}>
-                  {range === 'AUTO' ? 'Auto Range' : `${range}V`}
+                  {range === 'AUTO' ? 'Auto Range' : `${range}V Range`}
                 </option>
               ))}
             </select>
 
-            <button
-              onClick={handleApplyValue}
-              disabled={isProcessing}
-              className="col-span-2 flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors disabled:bg-gray-400 disabled:cursor-not-allowed"
-            >
-              <Upload className="w-4 h-4" />
-              {processingOperation === 'apply' ? 'Applying...' : 'Apply Value'}
+            <button onClick={handleApplyValue} className="apply-button">
+              📤 Apply to Fluke
             </button>
           </div>
         </div>
-      </div>
+      </section>
 
       {/* Test Points */}
-      <div>
-        <h3 className="font-semibold text-gray-700 mb-3">Test Points</h3>
+      <section className="test-points-section">
+        <h2>Test Points</h2>
         {testPoints.length === 0 ? (
-          <p className="text-center text-gray-500 py-12 italic bg-gray-50 rounded-lg">
-            No test points yet. Apply a value to create a test point.
-          </p>
+          <p className="no-data">No test points yet. Apply a value to create a test point.</p>
         ) : (
-          <div className="space-y-4">
+          <div className="test-points-list">
             {testPoints.map((point) => {
               const stats = calculateStatistics(point.readings);
-              const isAutoReading = processingOperation === `autoread-${point.id}`;
-              
               return (
-                <div key={point.id} className="bg-gray-50 rounded-lg p-4 border border-gray-200">
-                  <div className="flex justify-between items-center mb-3">
-                    <h4 className="font-semibold text-gray-800">
+                <div key={point.id} className="test-point-card">
+                  <div className="test-point-header">
+                    <h3>
                       {point.function}: {point.applied_value}V
                       {point.frequency && ` @ ${point.frequency}Hz`}
-                    </h4>
-                    <button
+                    </h3>
+                    <button 
                       onClick={() => handleAutoRead(point.id)}
-                      disabled={isProcessing}
-                      className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 transition-colors text-sm disabled:bg-gray-400 disabled:cursor-not-allowed"
+                      className="auto-read-button"
                     >
-                      <Download className="w-4 h-4" />
-                      {isAutoReading ? 'Reading...' : 'Auto-Read (5x)'}
+                      🔄 Auto-Read (5x)
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-5 gap-2 mb-3">
+                  <div className="readings-grid">
                     {point.readings.map((reading, idx) => (
-                      <div key={idx}>
-                        <label className="text-xs text-gray-600 font-medium block mb-1">R{idx + 1}</label>
+                      <div key={idx} className="reading-input">
+                        <label>R{idx + 1}</label>
                         <input
                           type="number"
                           step="any"
                           value={reading || ''}
                           onChange={(e) => handleManualReading(point.id, idx, e.target.value)}
                           placeholder="—"
-                          disabled={isProcessing}
-                          className="w-full px-2 py-2 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono disabled:bg-gray-100"
                         />
                       </div>
                     ))}
                   </div>
 
                   {stats && (
-                    <div className="grid grid-cols-3 gap-4 bg-white p-3 rounded border border-gray-200">
-                      <div>
-                        <span className="text-xs text-gray-600 block mb-1">Average</span>
-                        <strong className="text-sm font-mono text-gray-800">{stats.avg.toFixed(6)}</strong>
+                    <div className="statistics">
+                      <div className="stat-item">
+                        <span>Average:</span>
+                        <strong>{stats.avg.toFixed(6)}</strong>
                       </div>
-                      <div>
-                        <span className="text-xs text-gray-600 block mb-1">Std Dev</span>
-                        <strong className="text-sm font-mono text-gray-800">{stats.stdDev.toFixed(6)}</strong>
+                      <div className="stat-item">
+                        <span>Std Dev:</span>
+                        <strong>{stats.stdDev.toFixed(6)}</strong>
                       </div>
-                      <div>
-                        <span className="text-xs text-gray-600 block mb-1">Uncertainty (k=2)</span>
-                        <strong className="text-sm font-mono text-gray-800">{stats.uncertainty.toFixed(6)}</strong>
+                      <div className="stat-item">
+                        <span>Uncertainty (k=2):</span>
+                        <strong>{stats.uncertainty.toFixed(6)}</strong>
                       </div>
                     </div>
                   )}
@@ -722,43 +427,24 @@ function CalibrationTab({ connectionStatus }) {
           </div>
         )}
 
-        <div className="grid grid-cols-4 gap-3 mt-4">
-          <button
-            onClick={handleLoadSession}
-            disabled={isProcessing}
-            className="flex items-center justify-center gap-2 px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 transition-colors disabled:bg-gray-400 disabled:cursor-not-allowed"
-          >
-            <FolderOpen className="w-4 h-4" />
-            {processingOperation === 'load' ? 'Loading...' : 'Load Session'}
+        <div className="session-controls">
+          <button onClick={handleSaveSession} className="save-button">
+            💾 Save Session
           </button>
-          <button
-            onClick={handleExportExcel}
-            disabled={isProcessing}
-            className="flex items-center justify-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-md hover:bg-emerald-700 transition-colors disabled:bg-gray-400 disabled:cursor-not-allowed"
-          >
-            <FileSpreadsheet className="w-4 h-4" />
-            {processingOperation === 'export-excel' ? 'Exporting...' : 'Export Excel'}
-          </button>
-          <button
-            onClick={handleExportPDF}
-            disabled={isProcessing}
-            className="flex items-center justify-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-md hover:bg-purple-700 transition-colors disabled:bg-gray-400 disabled:cursor-not-allowed"
-          >
-            <FileText className="w-4 h-4" />
-            {processingOperation === 'export-pdf' ? 'Exporting...' : 'Export PDF'}
+          <button onClick={handleLoadSession} className="load-button">
+            📂 Load Session
           </button>
         </div>
-      </div>
+      </section>
 
-      {/* Command Console */}
-      <div>
-        <h3 className="font-semibold text-gray-700 mb-3">Command Console</h3>
-        <div className="flex gap-2 mb-3">
-          <select
+      {/* Custom Command Console */}
+      <section className="command-console-section">
+        <h2>Advanced Command Console</h2>
+        <div className="custom-command-input">
+          <select 
             value={customDevice}
             onChange={(e) => setCustomDevice(e.target.value)}
-            disabled={isProcessing}
-            className="px-3 py-2 bg-gray-800 text-white border border-gray-700 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50"
+            className="device-select"
           >
             <option value="fluke">Fluke 5522A</option>
             <option value="hp">HP 34401A</option>
@@ -769,35 +455,19 @@ function CalibrationTab({ connectionStatus }) {
             value={customCommand}
             onChange={(e) => setCustomCommand(e.target.value)}
             onKeyPress={(e) => e.key === 'Enter' && handleCustomCommand()}
-            disabled={isProcessing}
-            className="flex-1 px-3 py-2 bg-gray-800 text-white border border-gray-700 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono disabled:opacity-50"
           />
-          <button
-            onClick={handleCustomCommand}
-            disabled={isProcessing}
-            className="px-6 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors disabled:bg-gray-400 disabled:cursor-not-allowed"
-          >
-            {processingOperation === 'custom' ? 'Sending...' : 'Send'}
-          </button>
+          <button onClick={handleCustomCommand}>Send</button>
         </div>
 
-        <div className="bg-gray-900 rounded-lg p-4 h-48 overflow-y-auto font-mono text-sm">
+        <div className="command-log">
           {commandLog.map((log, idx) => (
-            <div
-              key={idx}
-              className={`mb-2 ${
-                log.type === 'command' ? 'text-green-400' :
-                log.type === 'response' ? 'text-blue-400' :
-                log.type === 'error' ? 'text-red-400' :
-                log.type === 'success' ? 'text-green-300' :
-                'text-gray-400'
-              }`}
-            >
-              <span className="text-gray-600">[{log.timestamp}]</span> {log.message}
+            <div key={idx} className={`log-entry ${log.type}`}>
+              <span className="log-time">[{log.timestamp}]</span>
+              <span className="log-message">{log.message}</span>
             </div>
           ))}
         </div>
-      </div>
+      </section>
     </div>
   );
 }

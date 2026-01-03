@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
-import { Search, Copy, Check } from 'lucide-react';
 
-function CommandReferenceTab() {
+function ReferenceTab() {
   const [searchTerm, setSearchTerm] = useState('');
   const [copiedCommand, setCopiedCommand] = useState('');
 
@@ -156,105 +155,76 @@ function CommandReferenceTab() {
   const commands = filteredCommands();
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-bold text-gray-800 mb-2">Command Reference</h2>
-        <p className="text-gray-600 mb-4">Complete SCPI command library for Fluke 5522A and HP 34401A</p>
+    <div className="reference-tab">
+      <div className="reference-header">
+        <h2>📚 Global Command Reference</h2>
+        <p>Complete SCPI command library for Fluke 5522A and HP 34401A</p>
         
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5" />
-          <input
-            type="text"
-            placeholder="Search commands..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-700"
-          />
-        </div>
+        <input
+          type="text"
+          placeholder="🔍 Search commands..."
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+          className="search-input"
+        />
       </div>
 
-      {Object.keys(commands).length === 0 ? (
-        <div className="text-center py-16">
-          <p className="text-gray-400 text-lg">No commands found matching "{searchTerm}"</p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {Object.keys(commands).map(deviceKey => {
-            const device = commands[deviceKey];
-            return device.sections.map((section, sIdx) => (
-              <div key={`${deviceKey}-${sIdx}`} className="bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
-                <div className="mb-3">
-                  <div className="text-xs font-semibold text-blue-600 uppercase tracking-wide mb-1">
-                    {device.title}
-                  </div>
-                  <h3 className="text-lg font-bold text-gray-800">
-                    {section.category}
-                  </h3>
-                </div>
-                
-                <div className="space-y-3">
-                  {section.commands.map((cmd, cIdx) => (
-                    <div key={cIdx} className="bg-gray-50 border border-gray-200 rounded p-3 hover:border-gray-300 transition-colors">
-                      <div className="flex items-start justify-between gap-2 mb-2">
-                        <code className="bg-gray-900 text-green-400 px-2 py-1 rounded font-mono text-xs font-semibold flex-1 break-all">
-                          {cmd.cmd}
-                        </code>
-                        <button
-                          onClick={() => copyToClipboard(cmd.cmd)}
-                          className={`flex items-center gap-1 px-2 py-1 rounded text-xs font-medium transition-colors flex-shrink-0 ${
-                            copiedCommand === cmd.cmd 
-                              ? 'bg-green-100 text-green-700' 
-                              : 'bg-blue-100 text-blue-700 hover:bg-blue-200'
-                          }`}
-                        >
-                          {copiedCommand === cmd.cmd ? (
-                            <Check className="w-3 h-3" />
-                          ) : (
-                            <Copy className="w-3 h-3" />
-                          )}
-                        </button>
+      <div className="reference-content">
+        {Object.keys(commands).map(deviceKey => {
+          const device = commands[deviceKey];
+          return (
+            <div key={deviceKey} className="device-reference">
+              <h2 className="device-title">{device.title}</h2>
+              
+              {device.sections.map((section, sIdx) => (
+                <div key={sIdx} className="command-section">
+                  <h3 className="section-title">{section.category}</h3>
+                  
+                  <div className="command-list">
+                    {section.commands.map((cmd, cIdx) => (
+                      <div key={cIdx} className="command-item">
+                        <div className="command-header">
+                          <code className="command-code">{cmd.cmd}</code>
+                          <button
+                            onClick={() => copyToClipboard(cmd.cmd)}
+                            className="copy-button"
+                            title="Copy to clipboard"
+                          >
+                            {copiedCommand === cmd.cmd ? '✓ Copied' : '📋 Copy'}
+                          </button>
+                        </div>
+                        <p className="command-desc">{cmd.desc}</p>
                       </div>
-                      <p className="text-gray-600 text-xs leading-relaxed">{cmd.desc}</p>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
-              </div>
-            ));
-          })}
-        </div>
-      )}
+              ))}
+            </div>
+          );
+        })}
 
-      <div className="bg-blue-50 rounded-lg p-5 border border-blue-200">
-        <h3 className="text-base font-bold text-gray-800 mb-3">Quick Tips</h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2">
-          <div className="flex items-start">
-            <span className="text-blue-600 mr-2 font-bold">•</span>
-            <span className="text-gray-700 text-sm">All commands are case-insensitive</span>
+        {Object.keys(commands).length === 0 && (
+          <div className="no-results">
+            <p>No commands found matching "{searchTerm}"</p>
           </div>
-          <div className="flex items-start">
-            <span className="text-blue-600 mr-2 font-bold">•</span>
-            <span className="text-gray-700 text-sm">Query commands end with "?" and return a response</span>
-          </div>
-          <div className="flex items-start">
-            <span className="text-blue-600 mr-2 font-bold">•</span>
-            <span className="text-gray-700 text-sm">Use the Command Console in Calibration tab for testing</span>
-          </div>
-          <div className="flex items-start">
-            <span className="text-blue-600 mr-2 font-bold">•</span>
-            <span className="text-gray-700 text-sm">DC voltage commands use 0HZ frequency parameter</span>
-          </div>
-          <div className="flex items-start">
-            <span className="text-blue-600 mr-2 font-bold">•</span>
-            <span className="text-gray-700 text-sm">Always set Fluke to STANDBY before changing output values</span>
-          </div>
-          <div className="flex items-start">
-            <span className="text-blue-600 mr-2 font-bold">•</span>
-            <span className="text-gray-700 text-sm">Allow 2 seconds settling time after changing output</span>
-          </div>
+        )}
+      </div>
+
+      <div className="reference-footer">
+        <div className="quick-tips">
+          <h3>Quick Tips</h3>
+          <ul>
+            <li>All commands are case-insensitive</li>
+            <li>Query commands end with "?" and return a response</li>
+            <li>Use the Custom Command Console in Calibration tab for testing</li>
+            <li>DC voltage commands use 0HZ frequency parameter</li>
+            <li>Always set Fluke to STANDBY before changing output values</li>
+            <li>Allow 2 seconds settling time after changing output</li>
+          </ul>
         </div>
       </div>
     </div>
   );
 }
 
-export default CommandReferenceTab;
+export default ReferenceTab;
