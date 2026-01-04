@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { Activity, Settings, Database, BookOpen, FileText } from 'lucide-react';
+import { Activity, Settings, Database, BookOpen, FileText, Wrench } from 'lucide-react';
 import ConnectionTab from './components/ConnectionTab';
 import CalibrationTab from './components/CalibrationTab';
 import ResultsTab from './components/ResultsTab';
 import SavedReportsTab from './components/SavedReportsTab';
 import CommandReferenceTab from './components/CommandReferenceTab';
+import EquipmentTestingTab from './components/EquipmentTestingTab';
 
 function App() {
   const [activeTab, setActiveTab] = useState('connection');
@@ -21,6 +22,8 @@ function App() {
         return <ConnectionTab connectionStatus={connectionStatus} setConnectionStatus={setConnectionStatus} />;
       case 'calibration':
         return <CalibrationTab connectionStatus={connectionStatus} />;
+      case 'equipment-testing':
+        return <EquipmentTestingTab />;
       case 'results':
         return <ResultsTab />;
       case 'saved-reports':
@@ -86,6 +89,18 @@ function App() {
               >
                 <Settings className="w-5 h-5" />
                 <span className="font-medium">Calibration</span>
+              </button>
+              <button
+                onClick={() => setActiveTab('equipment-testing')}
+                disabled={!connectionStatus.fluke_connected || !connectionStatus.hp_connected}
+                className={`w-full flex items-center space-x-3 px-4 py-3 text-left transition-colors ${
+                  activeTab === 'equipment-testing'
+                    ? 'bg-blue-50 text-blue-600 border-l-4 border-blue-600'
+                    : 'text-gray-700 hover:bg-gray-50'
+                } disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-white`}
+              >
+                <Wrench className="w-5 h-5" />
+                <span className="font-medium">Equipment Testing</span>
               </button>
               <button
                 onClick={() => setActiveTab('results')}

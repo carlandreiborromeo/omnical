@@ -29,6 +29,7 @@ class CalibrationPoint(BaseModel):
     average: float
     std_dev: float
     uncertainty: float
+    instrument_range: Optional[str] = ""  # NEW: User-defined instrument range
 
 class SessionMetadata(BaseModel):
     """Calibration session metadata"""

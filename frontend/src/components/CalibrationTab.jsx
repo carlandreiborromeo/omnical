@@ -93,7 +93,6 @@ function CalibrationTab({ connectionStatus }) {
     const cmd = command.trim().toUpperCase();
     const validCommands = device === 'fluke' ? VALID_FLUKE_COMMANDS : VALID_HP_COMMANDS;
     
-    // Check if it's a known command or starts with a valid prefix
     const isValid = validCommands.some(valid => 
       cmd === valid || 
       cmd.startsWith(valid.split(' ')[0]) ||
@@ -218,11 +217,42 @@ function CalibrationTab({ connectionStatus }) {
         function: functionType,
         frequency: functionType === 'ACV' ? parseFloat(frequency) : null,
         readings: Array(10).fill(null),
-        timestamp: new Date().toISOString()
+        timestamp: new Date().toISOString(),
+        instrument_range: ''  // User will input this
       };
       setTestPoints(prev => [...prev, newPoint]);
     } catch (error) {
       addLog(`${error.response?.data?.detail || error.message}`, 'error');
+    } finally {
+      setIsProcessing(false);
+      setProcessingOperation('');
+    }
+  };
+
+  // Handle single reading for specific slot
+  const handleSingleRead = async (pointId, index) => {
+    if (isProcessing) return;
+    
+    setIsProcessing(true);
+    setProcessingOperation(`read-${pointId}-${index}`);
+    
+    try {
+      addLog(`Reading from HP DMM for R${index + 1}...`, 'command');
+      const response = await axios.get(`${API_BASE}/hp/read`);
+      
+      addLog(`${response.data.command}`, 'command');
+      addLog(`R${index + 1}: ${response.data.reading}`, 'response');
+      
+      setTestPoints(prev => prev.map(point => {
+        if (point.id === pointId) {
+          const newReadings = [...point.readings];
+          newReadings[index] = response.data.reading;
+          return { ...point, readings: newReadings };
+        }
+        return point;
+      }));
+    } catch (error) {
+      addLog(`Read failed: ${error.response?.data?.detail || error.message}`, 'error');
     } finally {
       setIsProcessing(false);
       setProcessingOperation('');
@@ -235,6 +265,15 @@ function CalibrationTab({ connectionStatus }) {
         const newReadings = [...point.readings];
         newReadings[index] = value ? parseFloat(value) : null;
         return { ...point, readings: newReadings };
+      }
+      return point;
+    }));
+  };
+
+  const handleInstrumentRangeChange = (pointId, value) => {
+    setTestPoints(prev => prev.map(point => {
+      if (point.id === pointId) {
+        return { ...point, instrument_range: value };
       }
       return point;
     }));
@@ -285,7 +324,6 @@ function CalibrationTab({ connectionStatus }) {
   const handleCustomCommand = async () => {
     if (!customCommand.trim() || isProcessing) return;
 
-    // Validate command
     const validation = validateCommand(customCommand, customDevice);
     if (!validation.valid && validation.needsConfirmation) {
       const confirmed = window.confirm(`⚠️ UNKNOWN COMMAND\n\n${validation.warning}`);
@@ -352,7 +390,8 @@ function CalibrationTab({ connectionStatus }) {
         timestamp: point.timestamp,
         average: stats?.avg || 0,
         std_dev: stats?.stdDev || 0,
-        uncertainty: stats?.uncertainty || 0
+        uncertainty: stats?.uncertainty || 0,
+        instrument_range: point.instrument_range || ''
       };
     });
 
@@ -412,7 +451,8 @@ function CalibrationTab({ connectionStatus }) {
             timestamp: point.timestamp,
             average: point.average,
             std_dev: point.std_dev,
-            uncertainty: point.uncertainty
+            uncertainty: point.uncertainty,
+            instrument_range: point.instrument_range || ''
           }));
           
           setTestPoints(loadedPoints);
@@ -450,7 +490,8 @@ function CalibrationTab({ connectionStatus }) {
         timestamp: point.timestamp,
         average: stats?.avg || 0,
         std_dev: stats?.stdDev || 0,
-        uncertainty: stats?.uncertainty || 0
+        uncertainty: stats?.uncertainty || 0,
+        instrument_range: point.instrument_range || ''
       };
     });
 
@@ -496,7 +537,8 @@ function CalibrationTab({ connectionStatus }) {
         timestamp: point.timestamp,
         average: stats?.avg || 0,
         std_dev: stats?.stdDev || 0,
-        uncertainty: stats?.uncertainty || 0
+        uncertainty: stats?.uncertainty || 0,
+        instrument_range: point.instrument_range || ''
       };
     });
 
@@ -671,7 +713,7 @@ function CalibrationTab({ connectionStatus }) {
                   <div className="flex justify-between items-center mb-3">
                     <h4 className="font-semibold text-gray-800">
                       {point.function}: {point.applied_value}V
-                      {point.frequency && ` @ ${point.frequency}Hz`}
+                      {point.frequency && ` ${point.frequency}Hz`}
                     </h4>
                     <button
                       onClick={() => handleAutoRead(point.id)}
@@ -683,21 +725,47 @@ function CalibrationTab({ connectionStatus }) {
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-5 gap-2 mb-3">
-                    {point.readings.map((reading, idx) => (
-                      <div key={idx}>
-                        <label className="text-xs text-gray-600 font-medium block mb-1">R{idx + 1}</label>
-                        <input
-                          type="number"
-                          step="any"
-                          value={reading || ''}
-                          onChange={(e) => handleManualReading(point.id, idx, e.target.value)}
-                          placeholder="—"
-                          disabled={isProcessing}
-                          className="w-full px-2 py-2 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono disabled:bg-gray-100"
-                        />
-                      </div>
-                    ))}
+                  {/* Instrument Range Input */}
+                  <div className="mb-3">
+                    <label className="block text-sm font-medium text-gray-700 mb-1">
+                      Instrument Range (e.g., "200 mV", "20 V")
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Enter instrument range"
+                      value={point.instrument_range}
+                      onChange={(e) => handleInstrumentRangeChange(point.id, e.target.value)}
+                      disabled={isProcessing}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
+                    />
+                  </div>
+
+                 {/* Manual Read Mode - Each field has Read button */}
+                  <div className="grid grid-cols-2 gap-3 mb-3">
+                    {point.readings.map((reading, idx) => {
+                      const isReadingThis = processingOperation === `read-${point.id}-${idx}`;
+                      return (
+                        <div key={idx} className="flex items-center gap-2">
+                          <label className="text-xs text-gray-600 font-medium w-8">R{idx + 1}</label>
+                          <input
+                            type="number"
+                            step="any"
+                            value={reading || ''}
+                            onChange={(e) => handleManualReading(point.id, idx, e.target.value)}
+                            placeholder="—"
+                            disabled={isProcessing}
+                            className="flex-1 px-2 py-2 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono disabled:bg-gray-100"
+                          />
+                          <button
+                            onClick={() => handleSingleRead(point.id, idx)}
+                            disabled={isProcessing}
+                            className="px-3 py-2 bg-blue-500 text-white rounded text-xs font-medium hover:bg-blue-600 transition-colors disabled:bg-gray-400 disabled:cursor-not-allowed whitespace-nowrap"
+                          >
+                            {isReadingThis ? '...' : 'Read'}
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
 
                   {stats && (
@@ -723,6 +791,14 @@ function CalibrationTab({ connectionStatus }) {
         )}
 
         <div className="grid grid-cols-4 gap-3 mt-4">
+          <button
+            onClick={handleSaveSession}
+            disabled={isProcessing}
+            className="flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors disabled:bg-gray-400 disabled:cursor-not-allowed"
+          >
+            <Save className="w-4 h-4" />
+            {processingOperation === 'save' ? 'Saving...' : 'Save Session'}
+          </button>
           <button
             onClick={handleLoadSession}
             disabled={isProcessing}
