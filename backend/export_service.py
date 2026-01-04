@@ -13,7 +13,7 @@ from config import Config
 
 class ExportService:
     """Service for exporting calibration data to Excel and PDF"""
-    
+
     def __init__(self):
         Config.init_directories()
     
